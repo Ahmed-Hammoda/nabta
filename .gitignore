@@ -26,3 +26,6 @@ pi/logs/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Nabta pairing code (secret, stays on the Pi)
+pot_secret.json

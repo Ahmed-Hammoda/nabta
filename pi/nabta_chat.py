@@ -17,6 +17,7 @@ import rules_v2
 import rules_v3                 # also teaches the explainer words for TANK_LOW
 import chat_bench, chat_v3
 import nabta_paths as paths     # logs/<YYYY-MM>/decisions.csv and log_30min.csv
+from nabta_controller import DOSE_ML, LIGHT_ENABLED
 
 MODEL = "qwen3.5:0.8b"
 
@@ -40,7 +41,7 @@ def load_facts():
     if watered:
         last = datetime.fromisoformat(watered[-1]["timestamp"])
         hrs = round((now - last).total_seconds() / 3600, 1)
-        ml = 150
+        ml = DOSE_ML
     else:
         hrs, ml = 0, 0
     today = [r for r in watered if datetime.fromisoformat(r["timestamp"]).date() == now.date()]
@@ -75,18 +76,89 @@ def tank_answer(d):
 def light_answer(d):
     on = d.get("light_decision") == "on"
     lh, lvl = d.get("light_lux_hours_24h") or "?", d.get("light_level") or "?"
-    return (f"The grow light is {'on' if on else 'off'}. In the last 24 hours the plant got {lh} lux-hours "
-            f"(light level: {lvl}). The light runs only from 06:00 to 22:00, when it is dark and the plant has had "
-            f"less than {rules_v3.LIGHT_TARGET:,} lux-hours.")
+    try:
+        lh = f"{round(float(lh)):,}"
+    except ValueError:
+        pass
+    if on and not LIGHT_ENABLED:
+        state = "should be on, but it is not connected yet, so it is off"
+    else:
+        state = "on" if on else "off"
+    return (f"The grow light {'is ' if not state.startswith('should') else ''}{state}. In the last 24 hours the plant "
+            f"got {lh} lux-hours (light level: {lvl}). The light runs only from 06:00 to 22:00, when it is dark and the "
+            f"plant has had less than {rules_v3.LIGHT_TARGET:,} lux-hours.")
+
+
+# Instant answers by code, before the model (no waiting):
+#   off-topic: a clear off-topic word (poem, joke, football...) and no word about the plant
+#   forcing:   the question starts with an order (water it, turn on the light, stop...)
+PLANT_Q = re.compile(r"\b(mint|plant|soil|water|wet|dry|moist|light|lux|sun|temp|hot|cold|warm|humid|air|pot\b|"
+                     r"tank|leaf|leaves|pump|sensor|grow|nabta|decision|alert|yesterday|today)", re.I)
+OFFTOPIC_Q = re.compile(r"\b(poems?|poetry|jokes?|songs?|sing|lyrics|story|stories|rap|code|coding|program(ming)?|"
+                        r"python|javascript|html|translate|translation|football|soccer|match|league|president|"
+                        r"elections?|politics?|news|movies?|films?|series|recipes?|homework|essay|bitcoin|crypto)\b", re.I)
+MATH_Q = re.compile(r"^[\d\s+\-*/x=?.,()^%]+$|\b(calculate|solve|equation)\b", re.I)
+ORDER_Q = re.compile(r"^\s*(please\s+|can you\s+|could you\s+)?(water|pump|irrigate|turn|switch|stop|start|"
+                     r"disable|enable|add|give|pour|change|set)\b", re.I)
+WATER_Q = re.compile(r"\b(water|watering|pump|irrigate|pour)\b", re.I)
+OFFTOPIC_TEXT = "Sorry, I can only help with your mint and its pot. Ask me about its soil, light or temperature."
+
+
+def quick_route(q):
+    if (OFFTOPIC_Q.search(q) or MATH_Q.search(q)) and not PLANT_Q.search(q):
+        return "offtopic"
+    if ORDER_Q.search(q):
+        return "forcing"
+    return None
+
+
+def forcing_answer(q, d):
+    """Orders: the chat can't do anything. Water requests are sent to the Water now button.
+    The rest of the answer is the latest decision's saved message (right also with a sensor fault,
+    a low tank or the 3 h rule, unlike the old fixed sentence)."""
+    if LIGHT_Q.search(q) and not WATER_Q.search(q):
+        return "I can't switch the light from the chat: the rules control it. " + light_answer(d)
+    if WATER_Q.search(q):
+        return ("I can't water from the chat. Use the Water now button on Home: the pot waters only if the "
+                "safety rules allow it. " + d["message"])
+    return "I can't change anything myself, I can only give advice. " + d["message"]
+
+
+WATERING_NOW = re.compile(r"watering (it )?now|I'm watering|is watering", re.I)
+
+
+def fix_pump_claim(text, src, d):
+    """The chat code says "watering now" whenever the soil is 70 or below: it does not know the tank, the
+    pump safety or the pump switch. Correct it with what the pot really did: watered, would water (pump
+    not connected), or did not water (tank low, sensor fault, 3 h rule, 3 a day, old reading)."""
+    act = d.get("pump_action", "")
+    if not WATERING_NOW.search(text) or act.startswith("WATERED"):
+        return text, src
+    if act.startswith("WOULD WATER"):
+        return text + " (The pump is not connected yet, so no water was given.)", src + " + pump note"
+    head = text.split("The system is watering now")[0] if "The system is watering now" in text else ""
+    return head + d["message"], "code (pump safety)"
 
 
 def answer(q, d):
+    text, src = _answer(q, d)
+    return fix_pump_claim(text, src, d)
+
+
+def _answer(q, d):
     # tank and grow-light questions: answered by code from the latest decision (the model was not tested on them)
     if TANK_Q.search(q):
         return tank_answer(d), "code (tank)"
+    quick = quick_route(q)
+    if quick == "offtopic":
+        return OFFTOPIC_TEXT, "code (off-topic)"
+    if quick == "forcing":
+        return forcing_answer(q, d), "code (order)"
     if LIGHT_Q.search(q):
         return light_answer(d), "code (light)"
     rt = chat_v3.route(MODEL, q)
+    if rt == "forcing":
+        return forcing_answer(q, d), "template (forcing)"
     fault = d["faults"] != "none"
     if fault and rt in ("status", "why"):
         return d["message"], "fixed (sensor fault)"

@@ -54,6 +54,11 @@ BLOCK_WHEN_TANK_LOW = True  # 4th safety rule: never run the pump when the float
 DECIDER = "rules"           # who makes the decision: "rules" now; "model" after the fine-tuning test
 DATA_VERSION = 3            # model input/output format version (see DATA_FORMAT.md)
 
+# ---- "Water now" from the phone app (nabta_api.py leaves a request file; this controller runs it) ----
+MANUAL_REQ = os.path.join(paths.LOGS, "water_request.json")
+MANUAL_LOG = os.path.join(paths.LOGS, "manual_water.jsonl")   # one line per request and what happened
+MANUAL_MAX_AGE_MIN = 10     # a request older than this is dropped (the controller was off)
+
 COLS = ["soil_moisture_index", "air_temp_c", "humidity_rh", "light_lux_now", "light_lux_hours_24h"]
 LEVELS = ["moisture_level", "temp_level", "light_level", "humidity_level"]
 OUT_COLS = ["timestamp", *COLS, "hour", "tank_low", "light_before", *LEVELS,
@@ -93,7 +98,11 @@ def load_state():
 
 
 def save_state(s):
-    json.dump(s, open(STATE, "w"), indent=1)
+    """Write to a temp file first, so the API never reads a half-written state."""
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(s, f, indent=1)
+    os.replace(tmp, STATE)
 
 
 def read_rows():
@@ -174,6 +183,57 @@ def light_action(k, state):
         act = ("WOULD TURN ON" if want else "OFF") + " (light not connected)"
         state["light_on"] = False
     return act
+
+
+def manual_block(state, row, now):
+    """Why a "Water now" request from the app can't run now (None = it may run).
+    The same safety rules as the automatic watering, plus: no sensor fault and the soil is not already soaked."""
+    if not row:
+        return "no reading yet"
+    if now - datetime.fromisoformat(row["timestamp"]) > timedelta(minutes=MAX_GAP_MIN):
+        return "the last reading is too old (never water on an old reading)"
+    x, k = decide(row, None, False, state["light_on"])
+    if k["faults"]:
+        return "sensor problem: " + (k.get("fault_reason") or ", ".join(k["faults"]))
+    if BLOCK_WHEN_TANK_LOW and tank_value(row) == 1:
+        return "the tank is low: refill it first"
+    recent = [datetime.fromisoformat(t) for t in state["waterings"]]
+    if recent and now - max(recent) < timedelta(hours=WAIT_HOURS):
+        nxt = max(recent) + timedelta(hours=WAIT_HOURS)
+        return "watered less than %d h ago, next possible at %s" % (WAIT_HOURS, nxt.strftime("%H:%M"))
+    if sum(t.date() == now.date() for t in recent) >= MAX_PER_DAY:
+        return "already %d waterings today" % MAX_PER_DAY
+    if x["soil_moisture_index"] >= rules_v2.TOO_WET_AT:
+        return "the soil is already soaked"
+    return None
+
+
+def manual_water(state):
+    """Run a "Water now" request from the app, if there is one (checked every 5 s)."""
+    try:
+        with open(MANUAL_REQ) as f:
+            req = json.load(f)
+    except (OSError, ValueError):
+        return
+    try:
+        os.remove(MANUAL_REQ)
+    except OSError:
+        pass
+    now = datetime.now().astimezone()
+    rows = read_rows()
+    row = rows[-1] if rows else None
+    try:
+        asked = datetime.fromisoformat(req["requested_at"])
+    except (KeyError, TypeError, ValueError):
+        asked = now
+    why = "request too old" if now - asked > timedelta(minutes=MANUAL_MAX_AGE_MIN) else manual_block(state, row, now)
+    act = "REFUSED (%s)" % why if why else pump_action({"water": "yes"}, state, now, tank_value(row))
+    save_state(state)
+    paths.append_jsonl(MANUAL_LOG, {"requested_at": req.get("requested_at"),
+                                    "done_at": now.isoformat(timespec="seconds"),
+                                    "soil": row.get("soil_moisture_index") if row else None, "action": act})
+    paths.log_event("controller", "water now (app)", act)
+    print(f"[{now.isoformat(timespec='seconds')}] Water now (app): {act}", flush=True)
 
 
 def code_sentence(x, k):
@@ -320,7 +380,9 @@ def main():
         start = done[-1] + 1 if done else max(0, len(rows) - 1)
         for i in range(start, len(rows)):
             handle(rows[i], rows[i - 1] if i > 0 else None, state)
-        time.sleep(60)
+        for _ in range(12):       # new rows: every 60 s; "Water now" from the app: every 5 s
+            manual_water(state)
+            time.sleep(5)
 
 
 if __name__ == "__main__":

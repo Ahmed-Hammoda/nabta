@@ -4,52 +4,111 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Header } from '../../components/ui';
-import { answerQuestion, SUGGESTED_QUESTIONS } from '../../data/mock';
+import { exampleAnswer, SUGGESTED_QUESTIONS } from '../../data/mock';
+import { usePot } from '../../data/pot';
+import { sourceLabel } from '../../data/rules';
 import { colors } from '../../theme';
 
 const WELCOME = {
   id: 'welcome',
   from: 'bot',
-  text: "Hi! Ask me about your mint. I answer only from the pot's sensor data.",
+  text: "Hi! Ask me about your mint. I answer only from the pot's sensor data and its last decision. On the pot an answer can take up to 2 minutes.",
   facts: [],
 };
+const MAX_CHARS = 200; // the pot reads at most 200 characters (pi/nabta_api.py)
+const POLL_MS = 3000;
+const GIVE_UP_MS = 4 * 60 * 1000;
+const sleep = (msec) => new Promise((resolve) => setTimeout(resolve, msec));
 
 export default function AskScreen() {
   const insets = useSafeAreaInsets();
-  const { q, decision } = useLocalSearchParams(); // set when opened from the Decision log
+  const { q, decision } = useLocalSearchParams(); // set when opened from Home or the Decision log
+  const { data, mode, request } = usePot();
   const [messages, setMessages] = useState([WELCOME]);
   const [input, setInput] = useState('');
-  const [thinking, setThinking] = useState(false);
+  const [thinking, setThinking] = useState(null); // { started, ahead }
+  const [now, setNow] = useState(Date.now());
   const scrollRef = useRef(null);
+  const mounted = useRef(true);
 
-  const send = (text, decisionT) => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!thinking) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [thinking]);
+
+  const addBot = (answer) =>
+    setMessages((m) => [...m, { id: `b${Date.now()}`, from: 'bot', rating: null, facts: [], ...answer }]);
+
+  // Ask the pot: it gives a ticket at once, then we ask for the answer every few seconds.
+  const askPot = async (question, decisionT) => {
+    let job = await request('/api/chat', { method: 'POST', body: { question, decision_t: decisionT || null } });
+    const started = Date.now();
+    while (job.status !== 'done') {
+      if (Date.now() - started > GIVE_UP_MS) throw new Error('The pot is taking too long. Try again later.');
+      if (mounted.current) setThinking((t) => (t ? { ...t, ahead: job.ahead || 0 } : t));
+      await sleep(POLL_MS);
+      job = await request(`/api/chat/${job.id}`);
+    }
+    return job;
+  };
+
+  const send = async (text, decisionT) => {
     const question = text.trim();
     if (!question || thinking) return;
     setInput('');
     setMessages((m) => [...m, { id: `u${Date.now()}`, from: 'me', text: question }]);
-    setThinking(true);
-    const started = Date.now();
-    // Offline answers are instant; the delay stands in for the server round trip.
-    setTimeout(() => {
-      const answer = answerQuestion(question, decisionT);
-      setMessages((m) => [
-        ...m,
-        { id: `b${Date.now()}`, from: 'bot', ...answer, latencyMs: Date.now() - started, rating: null },
-      ]);
-      setThinking(false);
-    }, 600);
+    if (mode === 'example') {
+      const a = exampleAnswer(question, decisionT, data);
+      addBot({ text: a.answer, source: a.source, facts: a.facts, seconds: 0, question });
+      return;
+    }
+    if (mode !== 'live') {
+      addBot({
+        text: "I can't reach the pot right now. At home, check the Wi-Fi; away from home, check that Tailscale is on.",
+        source: 'app',
+        question,
+      });
+      return;
+    }
+    setThinking({ started: Date.now(), ahead: 0 });
+    try {
+      const job = await askPot(question, decisionT);
+      if (mounted.current) addBot({ text: job.answer, source: job.source, facts: job.facts, seconds: job.seconds, question });
+    } catch (e) {
+      if (mounted.current) addBot({ text: e.message, source: 'app', question });
+    } finally {
+      if (mounted.current) setThinking(null);
+    }
   };
 
   useEffect(() => {
-    if (q) {
-      send(String(q), decision);
+    if (q && data) {
+      send(String(q), decision ? String(decision) : undefined);
       router.setParams({ q: undefined, decision: undefined });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, decision]);
+  }, [q, decision, data]);
 
-  const rate = (id, value) =>
-    setMessages((m) => m.map((msg) => (msg.id === id ? { ...msg, rating: msg.rating === value ? null : value } : msg)));
+  const rate = (msg, value) => {
+    const rating = msg.rating === value ? null : value;
+    setMessages((m) => m.map((x) => (x.id === msg.id ? { ...x, rating } : x)));
+    if (mode === 'live') {
+      // saved on the pot (logs/chat_ratings.jsonl): useful to improve the model later
+      request('/api/rate', {
+        method: 'POST',
+        body: { question: msg.question, answer: msg.text, source: msg.source, rating },
+      }).catch(() => {});
+    }
+  };
+
+  const waited = thinking ? Math.round((now - thinking.started) / 1000) : 0;
 
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
@@ -75,7 +134,12 @@ export default function AskScreen() {
         )}
         {thinking && (
           <View style={[styles.bubble, styles.bot]}>
-            <Text style={styles.meta}>Thinking…</Text>
+            <Text style={styles.botText}>Nabta is thinking… {waited} s</Text>
+            <Text style={styles.meta}>
+              {thinking.ahead > 0
+                ? `${thinking.ahead} question${thinking.ahead > 1 ? 's' : ''} before yours`
+                : 'The model runs on the pot: answers take up to 2 minutes.'}
+            </Text>
           </View>
         )}
       </ScrollView>
@@ -88,16 +152,22 @@ export default function AskScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {SUGGESTED_QUESTIONS.map((s) => (
-          <Pressable key={s} onPress={() => send(s)} style={styles.suggestion}>
+          <Pressable key={s} onPress={() => send(s)} style={[styles.suggestion, thinking && { opacity: 0.5 }]}>
             <Text style={styles.suggestionText}>{s}</Text>
           </Pressable>
         ))}
       </ScrollView>
 
+      {input.length > 0 && (
+        <Text style={[styles.counter, input.length >= MAX_CHARS && { color: colors.warn }]}>
+          {input.length}/{MAX_CHARS}
+        </Text>
+      )}
       <View style={styles.inputRow}>
         <TextInput
           value={input}
           onChangeText={setInput}
+          maxLength={MAX_CHARS}
           placeholder="Ask about your plant…"
           placeholderTextColor={colors.muted}
           style={styles.input}
@@ -106,8 +176,8 @@ export default function AskScreen() {
         />
         <Pressable
           onPress={() => send(input)}
-          disabled={!input.trim()}
-          style={[styles.send, !input.trim() && { opacity: 0.4 }]}
+          disabled={!input.trim() || !!thinking}
+          style={[styles.send, (!input.trim() || thinking) && { opacity: 0.4 }]}
           accessibilityRole="button"
           accessibilityLabel="Send"
         >
@@ -121,6 +191,7 @@ export default function AskScreen() {
 function BotMessage({ message, onRate }) {
   const [showFacts, setShowFacts] = useState(false);
   const isWelcome = message.id === 'welcome';
+  const facts = message.facts || [];
 
   return (
     <View style={[styles.bubble, styles.bot]}>
@@ -129,7 +200,7 @@ function BotMessage({ message, onRate }) {
         <>
           {showFacts && (
             <View style={styles.facts}>
-              {message.facts.map((f) => (
+              {facts.map((f) => (
                 <Text key={f} style={styles.fact}>
                   {f}
                 </Text>
@@ -137,20 +208,20 @@ function BotMessage({ message, onRate }) {
             </View>
           )}
           <View style={styles.botFooter}>
-            {message.facts.length > 0 && (
+            {facts.length > 0 && (
               <Pressable onPress={() => setShowFacts(!showFacts)} hitSlop={8}>
                 <Text style={styles.link}>{showFacts ? 'Hide facts' : 'Facts used'}</Text>
               </Pressable>
             )}
             <View style={styles.flex} />
-            <Pressable onPress={() => onRate(message.id, 'up')} hitSlop={8} accessibilityLabel="Helpful answer">
+            <Pressable onPress={() => onRate(message, 'up')} hitSlop={8} accessibilityLabel="Helpful answer">
               <Ionicons
                 name={message.rating === 'up' ? 'thumbs-up' : 'thumbs-up-outline'}
                 size={17}
                 color={message.rating === 'up' ? colors.leaf : colors.muted}
               />
             </Pressable>
-            <Pressable onPress={() => onRate(message.id, 'down')} hitSlop={8} accessibilityLabel="Wrong answer">
+            <Pressable onPress={() => onRate(message, 'down')} hitSlop={8} accessibilityLabel="Wrong answer">
               <Ionicons
                 name={message.rating === 'down' ? 'thumbs-down' : 'thumbs-down-outline'}
                 size={17}
@@ -159,7 +230,8 @@ function BotMessage({ message, onRate }) {
             </Pressable>
           </View>
           <Text style={styles.meta}>
-            {message.provider} · {message.model} · {message.latencyMs} ms
+            {sourceLabel(message.source, 'Answered')}
+            {typeof message.seconds === 'number' && message.seconds > 0 ? ` · ${message.seconds} s` : ''}
           </Text>
         </>
       )}
@@ -201,6 +273,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   suggestionText: { fontSize: 13, color: colors.fg },
+  counter: { alignSelf: 'flex-end', paddingHorizontal: 22, fontSize: 11, color: colors.muted },
   inputRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 12 },
   input: {
     flex: 1,

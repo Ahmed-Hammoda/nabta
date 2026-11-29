@@ -14,7 +14,7 @@ Nabta looks after one jar of spearmint. Sensors measure the soil, light, air tem
 |---|---|
 | [`HANDOFF.md`](HANDOFF.md) | **Start here when you continue:** decisions, Pi state, wiring, open tasks. |
 | [`pi/`](pi/) | The code that runs on the Raspberry Pi: sensor logger, rules, controller, chat, systemd services, soil calibration. Start with [`pi/README.md`](pi/README.md). |
-| [`app/`](app/) | The phone app (Expo / React Native). Sensor data is simulated until the Pi server is ready. See [`app/README.md`](app/README.md). |
+| [`app/`](app/) | The phone app (Expo / React Native): the pot's live data, history, decision log, chat with the model, "Water now". See [`app/README.md`](app/README.md). |
 | [`cad/sensor_stake/`](cad/sensor_stake/) | 3D-printed sensor stake, new hexagon design (STEP parts, print notes). |
 | [`cad/plexiglass_hexagon/`](cad/plexiglass_hexagon/) | Laser-cut plexiglass hexagon (DXF, SVG). |
 | [`docs/diagrams/`](docs/diagrams/) | System diagram (PNG + PSD source, with photo credits) and the interactive system map. |
@@ -35,16 +35,18 @@ Soil probe ─► ADS1115 ─┐
 BH1750 (light) ────────┼─ I²C ─► Raspberry Pi 4
 BME280 (air) ──────────┘          │
                                   ├─ garden_logger.py   one reading every 10 s, one averaged row every 30 min
-                                  ├─ nabta_controller.py rules v2: faults → water yes/no → alerts → pump safety
-                                  │                      the model writes the explanation (code text if it is off)
+                                  ├─ nabta_controller.py rules v3: faults → pump (water yes/no) → grow light → alerts
+                                  │                      → pump safety; the model writes the explanation (checked by code)
                                   ├─ nabta_chat.py       questions answered from the latest decision
-                                  └─ relay ─► pump (K1, GPIO 23) and grow light (K2, GPIO 24)
+                                  ├─ nabta_api.py        the phone app's data, chat and "Water now" (port 8000)
+                                  └─ relay ─► grow light (K1, GPIO 23) and pump (K2, GPIO 24)
 Float switch (tank low) ─► GPIO 17
 ```
 
-The relay, pump, grow light and float switch wiring is planned (see `docs/designs/nabta_wiring_3d.html`) and not yet in the Pi code.
+Wiring: `docs/designs/nabta_wiring_3d.html` (pump and light powered from a Pi USB port through the relays).
 
-- Water when the soil index is 70 or below, with no sensor fault. At most one watering every 3 hours and 3 a day.
+- Water when the soil index is 70 or below, with no sensor fault and the tank not low. At most one watering every 3 hours and 3 a day. One dose = 75 mL (3 s).
+- Grow light: 06:00–22:00, when it is dark and the plant got less than 225,000 lux-h in 24 h.
 - Soil index: `(16700 − raw) / (16700 − 7886.8) × 100`, limited to 0–100 (air = 0, water = 100).
 - All readings and decisions are saved in monthly folders on the Pi: `logs/YYYY-MM/`.
 
@@ -70,8 +72,7 @@ npx expo start
 
 ## Status
 
-- Working on the Pi: sensor logging, calibration, rules, decisions, monthly logs that survive power cuts.
-- The model stays off on the Pi (`USE_MODEL = False`) until the fan and the 5 V 3 A supply are fitted. It overheated during the first test.
-- The pump stays off (`PUMP_ENABLED = False`) until the relay and pump are wired and the dose time is measured.
+- Working on the Pi: sensor logging, calibration, rules v3, decisions, the model's explanations and chat (fan + 5 V 3 A supply fitted), monthly logs that survive power cuts.
+- Pump, grow light and float switch are wired and tested, but `PUMP_ENABLED` and `LIGHT_ENABLED` stay `False` until the probe is in the soil and the float in the tank.
+- The phone app shows the pot's real data through `pi/nabta_api.py` (example data until it reaches the pot).
 - Fine-tuning qwen3.5:0.8b is prepared (`simulation_phase2/finetune/`) but not run yet.
-- The app uses simulated data until the Pi serves real data.

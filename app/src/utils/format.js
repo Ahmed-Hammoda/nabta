@@ -36,5 +36,21 @@ export function formatHours(h) {
 }
 
 export function formatLux(lux) {
-  return lux >= 1000 ? `${(lux / 1000).toFixed(1)}k lx` : `${lux} lx`;
+  if (typeof lux !== 'number') return '--';
+  return lux >= 1000 ? `${(lux / 1000).toFixed(1)}k lx` : `${Math.round(lux)} lx`;
+}
+
+// 94079 -> "94k lux-h"
+export function formatLuxHours(v) {
+  if (typeof v !== 'number') return '--';
+  return v >= 1000 ? `${Math.round(v / 1000)}k lux-h` : `${Math.round(v)} lux-h`;
+}
+
+// A number or "--" when the sensor gave nothing.
+export function formatValue(v, unit = '') {
+  return typeof v === 'number' ? `${v}${unit}` : '--';
+}
+
+export function ms(t) {
+  return typeof t === 'number' ? t : new Date(t).getTime();
 }

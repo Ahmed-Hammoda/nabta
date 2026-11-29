@@ -1,0 +1,14 @@
+[Unit]
+Description=Nabta Wi-Fi setup (no network for 90 s: opens the Wi-Fi Nabta-Setup-XXXX for the phone app)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+User=root
+WorkingDirectory=/home/footsteps/nabta
+ExecStart=/usr/bin/python3 -u /home/footsteps/nabta/nabta_wifi.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
+import { usePot } from '../../data/pot';
 import { colors } from '../../theme';
 
 const TABS = [
@@ -7,10 +8,11 @@ const TABS = [
   { name: 'history', title: 'History', icon: 'stats-chart' },
   { name: 'ask', title: 'Ask', icon: 'chatbubble-ellipses' },
   { name: 'log', title: 'Log', icon: 'list' },
-  { name: 'check', title: 'Check', icon: 'clipboard' },
 ];
 
 export default function TabLayout() {
+  const { mode } = usePot();
+  if (mode === 'setup' || mode === 'wifi') return <Redirect href="/setup" />; // no pot yet, or it needs its Wi-Fi
   return (
     <Tabs
       screenOptions={{

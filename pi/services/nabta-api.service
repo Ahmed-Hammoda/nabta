@@ -1,0 +1,14 @@
+[Unit]
+Description=Nabta API for the phone app (port 8000: status, history, decisions, chat, water now)
+After=nabta-controller.service ollama.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=footsteps
+WorkingDirectory=/home/footsteps/nabta
+ExecStart=/usr/bin/python3 -u /home/footsteps/nabta/nabta_api.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
