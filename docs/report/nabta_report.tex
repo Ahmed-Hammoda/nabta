@@ -41,6 +41,9 @@
 \renewcommand{\arraystretch}{1.12}
 \setlength{\textfloatsep}{8pt plus 2pt}
 \setlength{\floatsep}{8pt plus 2pt}
+\interlinepenalty=10000   % never split a paragraph between two pages
+\widowpenalty=10000 \clubpenalty=10000 \displaywidowpenalty=10000
+\raggedbottom
 
 % a phone screenshot with a thin frame
 \newcommand{\phone}[1]{{\setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.5pt}%
@@ -92,15 +95,17 @@ shaped every part of the work:
 %-------------------------------------------------------------- 2
 \section{System overview}
 
-\begin{figure}[!ht]
-\centering
-\includegraphics[width=\textwidth]{img/system_diagram.jpg}
-\caption{The Nabta system: what waters, senses, thinks and tells. Code reads and decides; the language
+\vspace{-6pt}
+\begin{center}
+\includegraphics[width=0.88\textwidth]{img/system_diagram.jpg}
+\captionof{figure}{The Nabta system: what waters, senses, thinks and tells. Code reads and decides; the language
 model only writes text, and a validator checks it before the app shows it. The final build differs in
 two details: the flow meter was dropped (the dose is set by the pump's run time, 75\,mL in 3\,s), and
 one dose of 75\,mL replaces the 100/150\,mL doses drawn here.}
 \label{fig:diagram}
-\end{figure}
+\end{center}
+\vspace{-6pt}
+
 
 Every 10 seconds the logger reads all sensors; every 30 minutes it saves the average as one row.
 For each row the controller runs five steps (Fig.~\ref{fig:diagram}):
@@ -110,26 +115,35 @@ raises alerts, \textbf{(3)} code builds the \emph{facts} (the only information t
 check fails, a sentence written by code is used instead. The phone app reads the results through a
 small HTTP API on the Pi.
 
+
 %-------------------------------------------------------------- 3
 \section{The prototype}
 
-\begin{figure}[!ht]
+\begin{figure}[!htb]
 \centering
-\begin{subfigure}[t]{0.60\textwidth}\centering
-\includegraphics[height=7.6cm]{img/build_full.jpg}
-\caption{The complete pot: lamp arm with the grow light, sensor stake, water tank and control box}
+\begin{subfigure}[t]{0.272\textwidth}\centering
+\includegraphics[height=6.1cm]{img/build_full.jpg}
+\caption{The complete pot}
 \end{subfigure}\hfill
-\begin{subfigure}[t]{0.36\textwidth}\centering
-\includegraphics[height=7.6cm]{img/build_stake.jpg}
-\caption{3D-printed sensor stake: light and air sensors under a clear lid, probe in the soil}
-\end{subfigure}\par\medskip
-\begin{subfigure}[t]{0.485\textwidth}\centering
-\includegraphics[width=\linewidth]{img/build_box.jpg}
-\caption{Control box: Raspberry Pi 4 with fan, 2-relay module, breadboard with the ADC}
+\begin{subfigure}[t]{0.258\textwidth}\centering
+\includegraphics[height=6.1cm]{img/build_stake.jpg}
+\caption{Sensor stake: light and air sensors under a clear lid}
 \end{subfigure}\hfill
-\begin{subfigure}[t]{0.485\textwidth}\centering
-\includegraphics[width=\linewidth]{img/build_top.jpg}
+\begin{subfigure}[t]{0.42\textwidth}\centering
+\includegraphics[height=6.1cm]{img/build_top.jpg}
 \caption{Top view: lamp, pot, control box and tank}
+\end{subfigure}\par\medskip
+\begin{subfigure}[t]{0.372\textwidth}\centering
+\includegraphics[height=4.55cm]{img/build_box.jpg}
+\caption{Control box: Pi 4 with fan, relays, ADC}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.328\textwidth}\centering
+\includegraphics[height=4.55cm]{img/build_tank.jpg}
+\caption{Tank with the pump and the float switch}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.262\textwidth}\centering
+\includegraphics[height=4.55cm]{img/build_closeup.jpg}
+\caption{Water tube at the soil surface}
 \end{subfigure}
 \caption{The finished prototype.}
 \label{fig:build}
@@ -185,23 +199,10 @@ Water tank & float down: alert and \textbf{no watering} \\
 \item no sensor fault.
 \end{itemize}
 The dose replaces the water mint may use before it needs watering: FAO-56 allows $p=0.40$ of the
-available water, estimated at 200\,mL for this pot, so $\approx$\,80\,mL, set to 3\,s = 75\,mL. The same checks apply to the \emph{Water now} button in the app (Fig.~\ref{fig:water}).
+available water, estimated at 200\,mL for this pot, so $\approx$\,80\,mL, set to 3\,s = 75\,mL. The same checks apply to the \emph{Water now} button in the app (Fig.~\ref{fig:build}e--f).
 \end{minipage}
 
 
-\begin{figure}[!ht]
-\centering
-\begin{subfigure}[t]{0.42\textwidth}\centering
-\includegraphics[width=\linewidth]{img/build_tank.jpg}
-\caption{Tank with the USB pump and the float switch}
-\end{subfigure}\hfill
-\begin{subfigure}[t]{0.42\textwidth}\centering
-\includegraphics[width=\linewidth]{img/build_closeup.jpg}
-\caption{Water tube at the soil surface, sensor stake in the root zone}
-\end{subfigure}
-\caption{The water path: tank, pump, tube and pot.}
-\label{fig:water}
-\end{figure}
 
 %-------------------------------------------------------------- 5
 \FloatBarrier
@@ -378,23 +379,23 @@ The pill at the top shows \textbf{Live · Home}, \textbf{Live · Away} or \textb
 every 60 seconds and when it is opened again; the last data received stays visible when the pot cannot be
 reached.
 
-\begin{figure}[!ht]
+\begin{figure}[!htb]
 \centering
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/app_home.jpg}\caption{Home}\end{subfigure}\hfill
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/app_home2.jpg}\caption{Home: decision and pump}\end{subfigure}\hfill
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/app_history.jpg}\caption{History, 24 hours}\end{subfigure}\hfill
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/app_log.jpg}\caption{Decision log}\end{subfigure}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/app_home.jpg}\caption{Home}\end{subfigure}\hspace{0.04\textwidth}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/app_home2.jpg}\caption{Home: decision and pump}\end{subfigure}\hspace{0.04\textwidth}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/app_history.jpg}\caption{History, 24 hours}\end{subfigure}\hspace{0.04\textwidth}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/app_log.jpg}\caption{Decision log}\end{subfigure}
 \caption{The app on a simulated week that follows rules v3 (8 waterings of 75\,mL), served by the same
 API code as the Pi.}
 \label{fig:app}
 \end{figure}
 
-\begin{figure}[!ht]
+\begin{figure}[!htb]
 \centering
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/phone_home.jpg}\caption{Home, Live · Away}\end{subfigure}\hfill
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/phone_settings.jpg}\caption{Settings: Tailscale, CPU 31.6\,$^\circ$C, model loaded}\end{subfigure}\hfill
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/phone_ask.jpg}\caption{Sensor fault: the rules answer}\end{subfigure}\hfill
-\begin{subfigure}[t]{0.235\textwidth}\phone{img/app_ask.jpg}\caption{An order and a ``why'' question}\end{subfigure}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/phone_home.jpg}\caption{Home, Live · Away}\end{subfigure}\hspace{0.04\textwidth}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/phone_settings.jpg}\caption{Settings: Tailscale, CPU 31.6\,$^\circ$C, model loaded}\end{subfigure}\hspace{0.04\textwidth}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/phone_ask.jpg}\caption{Sensor fault: the rules answer}\end{subfigure}\hspace{0.04\textwidth}
+\begin{subfigure}[t]{0.205\textwidth}\phone{img/app_ask.jpg}\caption{An order and a ``why'' question}\end{subfigure}
 \caption{(a)--(c) Screenshots from the installed APK on the owner's phone, connected to the real pot:
 (a) and (b) over mobile data through Tailscale, (c) at home while the soil probe was out of the soil.
 (d) The chat on the simulated week.}
@@ -425,7 +426,7 @@ addresses, so a new home address is learned automatically.
 If the router is only switched off, the pot opens its hotspot after 90 seconds and, when nobody uses it
 for 5 minutes, tries its known networks again, so it reconnects by itself.
 
-\begin{figure}[!ht]
+\begin{figure}[!htb]
 \centering
 \begin{subfigure}[t]{0.205\textwidth}\phone{img/app_setup_code.jpg}\caption{Scan the QR code}\end{subfigure}\hspace{0.05\textwidth}
 \begin{subfigure}[t]{0.205\textwidth}\phone{img/app_setup_find.jpg}\caption{Join the pot's own Wi-Fi}\end{subfigure}\hspace{0.05\textwidth}
@@ -471,20 +472,17 @@ Phone away from home (mobile data) & Live · Away: data, CPU temperature and cha
 \end{itemize}
 
 %-------------------------------------------------------------- 11
-\FloatBarrier
 \section{Limitations and next steps}
 
 \begin{itemize}
-\item \textbf{Automatic pumping and the grow light are not enabled yet.} The relays switch on command, but automatic
-  watering waits for a field-capacity test (small 25\,mL steps) to confirm the watering level and the dose
-  for this pot; the float must also be placed in the tank water.
-\item \textbf{Chat speed.} Answers written by the model take 1.5--2 minutes on the Pi because each one uses
-  three model calls (router, answerable check, writer); merging the first two calls is the next
-  improvement. Code answers are instant.
-\item \textbf{Validation.} The chat score must be confirmed on a fresh question set; one week of real data
-  is needed to tune the simulator before the prepared fine-tuning is run.
-\item \textbf{Toward a product.} Tailscale suits the owner and the course demonstration; a product would
-  use a small cloud relay so that users need no VPN app.
+\item \textbf{Automatic pumping and the grow light are not enabled yet.} The relays switch on command; automatic
+  watering waits for a field-capacity test (25\,mL steps) to confirm the watering level and dose for this pot.
+\item \textbf{Chat speed.} Model answers take 1.5--2 minutes on the Pi (three model calls each); merging the router
+  and the answerable check is the next improvement. Code answers are instant.
+\item \textbf{Validation.} The chat score must be confirmed on a fresh question set; a week of real data will tune the
+  simulator before the prepared fine-tuning is run.
+\item \textbf{Toward a product.} Tailscale suits the owner and the demonstration; a product would use a small cloud
+  relay so that users need no VPN app.
 \end{itemize}
 
 \end{document}
